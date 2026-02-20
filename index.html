@@ -461,6 +461,12 @@
         <div class="rec-dot"></div>
         RECORDING
       </div>
+      <div class="hint" style="margin: 8px 0 6px 0;">Sensitivity (lower = fewer false positives)</div>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+        <input id="sensitivitySlider" type="range" min="0" max="100" step="1" value="40" style="flex:1; min-width:160px;">
+        <span id="sensitivityLabel" style="font-size:12px; color:var(--text-dim); min-width:95px; text-align:right;">40</span>
+      </div>
+      <div class="hint" id="thresholdHint">Threshold offset: -0.1500</div>
       <div class="model-status" id="modelStatus">Model: loading…</div>
       <canvas id="waveCanvas"></canvas>
     </div>
@@ -564,6 +570,29 @@ let recording = false;
 let recordedChunks = [];
 let stats = { total: 0, live: 0, attack: 0 };
 let svmModel = null;
+let thresholdOffset = -0.15;
+
+function getEffectiveThreshold() {
+  const base = (svmModel && typeof svmModel.threshold === 'number') ? svmModel.threshold : 0;
+  return base + thresholdOffset;
+}
+
+function setupSensitivityControl() {
+  const slider = document.getElementById('sensitivitySlider');
+  const label = document.getElementById('sensitivityLabel');
+  const hint = document.getElementById('thresholdHint');
+  if (!slider || !label || !hint) return;
+
+  const refresh = () => {
+    const v = Number(slider.value);
+    thresholdOffset = ((v - 50) / 50) * 0.5;
+    label.textContent = `${v}`;
+    hint.textContent = `Threshold offset: ${thresholdOffset >= 0 ? '+' : ''}${thresholdOffset.toFixed(4)}`;
+  };
+
+  slider.addEventListener('input', refresh);
+  refresh();
+}
 
 // ---- Model Loading ----
 const modelStatus = document.getElementById('modelStatus');
@@ -1070,8 +1099,8 @@ function svmRbfDecision(features, model) {
 
 function classifyWithModel(features) {
   const decision = svmRbfDecision(features, svmModel);
-  const threshold = (typeof svmModel.threshold === 'number') ? svmModel.threshold : 0.5;
-  const isAttack = decision <= threshold;
+  const threshold = getEffectiveThreshold();
+  const isAttack = decision < threshold;
   const score = Math.max(0, Math.min(100, decision * 100));
   return { decision, score, isAttack };
 }
@@ -1180,7 +1209,7 @@ function updateVerdict(result) {
   box.className = 'verdict ' + (result.isAttack ? 'attack' : 'live');
   text.className = 'verdict-text ' + (result.isAttack ? 'attack' : 'live');
   text.textContent = result.isAttack ? 'REPLAY ATTACK' : 'LIVE HUMAN';
-  sub.textContent = `Decision: ${result.decision.toFixed(4)} | Score: ${result.score.toFixed(1)}%`;
+  sub.textContent = `Decision: ${result.decision.toFixed(4)} | Thr: ${getEffectiveThreshold().toFixed(4)} | Score: ${result.score.toFixed(1)}%`;
 }
 
 function updateFeatureDisplay(f, result) {
@@ -1297,7 +1326,7 @@ function logResult(result, features) {
   entry.className = 'log-entry';
   entry.innerHTML = `
     <span class="log-time">[${now}]</span>
-    <span class="log-msg ${cls}">${verdict} (dec:${result.decision.toFixed(3)} ρ:${features.rho.toFixed(3)} q:${features.q.toFixed(4)})</span>`;
+    <span class="log-msg ${cls}">${verdict} (dec:${result.decision.toFixed(3)} thr:${getEffectiveThreshold().toFixed(3)} ρ:${features.rho.toFixed(3)} q:${features.q.toFixed(4)})</span>`;
   log.appendChild(entry);
   log.scrollTop = log.scrollHeight;
 }
@@ -1414,6 +1443,7 @@ async function runBatchTest() {
 // Init
 const _featureLen = VOID_CONFIG.fvlpCount + 2 + 3 + VOID_CONFIG.pestPoints + VOID_CONFIG.lpccOrder;
 log('system', `VOID PoC initialized (train_svm-aligned features, len=${_featureLen}).`);
+setupSensitivityControl();
 loadDefaultModel();
 </script>
 </body>
