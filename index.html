@@ -1,0 +1,1420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VOID — Voice Liveness Detection</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #050508;
+    --surface: #0d0d14;
+    --border: #1a1a2e;
+    --accent: #00ff9d;
+    --accent2: #ff3c6e;
+    --accent3: #7c5cfc;
+    --text: #e0e0f0;
+    --muted: #4a4a6a;
+    --live: #00ff9d;
+    --attack: #ff3c6e;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,255,157,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,157,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 40px 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 48px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 24px;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 3rem;
+    letter-spacing: -2px;
+    color: var(--accent);
+    text-shadow: 0 0 40px rgba(0,255,157,0.4);
+    line-height: 1;
+  }
+
+  .logo span {
+    color: var(--muted);
+    font-size: 0.9rem;
+    letter-spacing: 0.2em;
+    display: block;
+    margin-top: 4px;
+    font-family: 'Space Mono', monospace;
+    font-weight: 400;
+  }
+
+  .badge {
+    background: transparent;
+    border: 1px solid var(--accent3);
+    color: var(--accent3);
+    font-size: 0.65rem;
+    padding: 4px 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  /* Status bar */
+  .status-bar {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 32px;
+    flex-wrap: wrap;
+  }
+
+  .stat {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 12px 18px;
+    flex: 1;
+    min-width: 140px;
+  }
+
+  .stat-label {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .stat-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.4rem;
+    font-weight: 700;
+  }
+
+  .stat-value.green { color: var(--live); }
+  .stat-value.red { color: var(--attack); }
+  .stat-value.purple { color: var(--accent3); }
+
+  /* Main grid */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 20px;
+  }
+
+  @media (max-width: 700px) { .main-grid { grid-template-columns: 1fr; } }
+
+  .panel {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 20px;
+  }
+
+  .panel-title {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    display: inline-block;
+  }
+
+  /* Controls */
+  .btn {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border: none;
+    cursor: pointer;
+    padding: 12px 24px;
+    transition: all 0.15s;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+    font-weight: 700;
+  }
+
+  .btn-primary:hover { background: #00ffb3; box-shadow: 0 0 20px rgba(0,255,157,0.3); }
+  .btn-primary:disabled { background: var(--muted); color: var(--bg); cursor: not-allowed; }
+
+  .btn-secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-danger {
+    background: var(--attack);
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .btn-danger:hover { background: #ff1a55; box-shadow: 0 0 20px rgba(255,60,110,0.3); }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .model-status {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+  .model-status.loaded { color: var(--live); }
+  .model-status.error { color: var(--attack); }
+
+  /* Recording indicator */
+  .rec-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.7rem;
+    color: var(--attack);
+    letter-spacing: 0.1em;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .rec-indicator.active { opacity: 1; }
+
+  .rec-dot {
+    width: 8px;
+    height: 8px;
+    background: var(--attack);
+    border-radius: 50%;
+    animation: blink 1s infinite;
+  }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* Canvas */
+  canvas {
+    width: 100%;
+    display: block;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  #waveCanvas { height: 90px; }
+  #specCanvas { height: 160px; }
+  #cdfCanvas { height: 160px; }
+  #featureCanvas { height: 160px; }
+
+  /* Verdict */
+  .verdict {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 24px;
+    margin-bottom: 20px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.3s;
+    min-height: 120px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .verdict.live { border-color: var(--live); background: rgba(0,255,157,0.05); }
+  .verdict.attack { border-color: var(--attack); background: rgba(255,60,110,0.05); }
+
+  .verdict-label {
+    font-size: 0.6rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .verdict-text {
+    font-family: 'Syne', sans-serif;
+    font-size: 2.5rem;
+    font-weight: 800;
+    letter-spacing: -1px;
+    transition: color 0.3s;
+  }
+
+  .verdict-text.live { color: var(--live); text-shadow: 0 0 30px rgba(0,255,157,0.5); }
+  .verdict-text.attack { color: var(--attack); text-shadow: 0 0 30px rgba(255,60,110,0.5); }
+  .verdict-text.idle { color: var(--muted); }
+
+  .verdict-sub {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-top: 6px;
+    letter-spacing: 0.05em;
+  }
+
+  /* Feature scores */
+  .feature-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+    font-size: 0.7rem;
+  }
+
+  .feature-name {
+    width: 90px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+    flex-shrink: 0;
+  }
+
+  .feature-bar-bg {
+    flex: 1;
+    height: 6px;
+    background: var(--border);
+    position: relative;
+  }
+
+  .feature-bar {
+    height: 100%;
+    width: 0%;
+    transition: width 0.4s ease, background 0.3s;
+    position: relative;
+  }
+
+  .feature-val {
+    width: 56px;
+    text-align: right;
+    color: var(--text);
+    font-size: 0.65rem;
+  }
+
+  /* Confidence meter */
+  .confidence-ring-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 8px 0;
+  }
+
+  /* Log */
+  .log-box {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    padding: 12px 16px;
+    height: 120px;
+    overflow-y: auto;
+    font-size: 0.65rem;
+    line-height: 1.8;
+    color: var(--muted);
+  }
+
+  .log-box .log-entry { display: flex; gap: 12px; }
+  .log-box .log-time { color: var(--accent3); flex-shrink: 0; }
+  .log-box .log-msg.live-msg { color: var(--live); }
+  .log-box .log-msg.attack-msg { color: var(--attack); }
+
+  /* Tooltip / info */
+  .info-box {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 16px;
+    font-size: 0.68rem;
+    line-height: 1.7;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+
+  .info-box strong { color: var(--accent); }
+
+  /* Simulate buttons */
+  .sim-section {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+
+  .sim-title {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  .sim-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--muted); }
+
+  .full-panel { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo">
+      VOID
+      <span>Voice Liveness Detection System — PoC</span>
+    </div>
+    <div>
+      <div class="badge">Research Demo</div>
+    </div>
+  </header>
+
+  <!-- Status Stats -->
+  <div class="status-bar">
+    <div class="stat">
+      <div class="stat-label">Samples Analyzed</div>
+      <div class="stat-value purple" id="sampleCount">0</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Live-Human</div>
+      <div class="stat-value green" id="liveCount">0</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Replay Attacks</div>
+      <div class="stat-value red" id="attackCount">0</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Detection Rate</div>
+      <div class="stat-value green" id="detRate">—</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Model Features</div>
+      <div class="stat-value purple">97</div>
+    </div>
+  </div>
+
+  <!-- Info -->
+  <div class="info-box">
+    <strong>How VOID works:</strong> Live human voices concentrate ~70% of spectral power below 1kHz with an exponential decay.
+    Replayed voices (loudspeakers) distribute power more <em>linearly</em> across the audible range due to hardware distortions.
+    VOID extracts 97 features: <strong>FVLFP</strong> (low-freq power), <strong>FVLDF</strong> (linearity: ρ &amp; q),
+    <strong>FVHPF</strong> (peak patterns), and <strong>FVLPC</strong> (LPCC coefficients) — then classifies with SVM-RBF.
+    This PoC runs feature extraction in your browser using the WebAudio API.
+  </div>
+
+  <!-- Verdict -->
+  <div class="verdict" id="verdictBox">
+    <div class="verdict-label">Classification Result</div>
+    <div class="verdict-text idle" id="verdictText">AWAITING AUDIO</div>
+    <div class="verdict-sub" id="verdictSub">Record audio or simulate a sample</div>
+  </div>
+
+  <!-- Controls -->
+  <div class="main-grid">
+    <div class="panel">
+      <div class="panel-title">Live Microphone Input</div>
+      <div class="controls">
+        <button class="btn btn-primary" id="startBtn" onclick="startRecording()">⬤ Record</button>
+        <button class="btn btn-secondary" id="stopBtn" onclick="stopRecording()" disabled>■ Stop &amp; Analyze</button>
+      </div>
+      <div class="rec-indicator" id="recIndicator">
+        <div class="rec-dot"></div>
+        RECORDING
+      </div>
+      <div class="model-status" id="modelStatus">Model: loading…</div>
+      <canvas id="waveCanvas"></canvas>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Classification Features</div>
+      <div id="featureDisplay">
+        <div class="feature-row">
+          <span class="feature-name">ρ (linearity)</span>
+          <div class="feature-bar-bg"><div class="feature-bar" id="barRho" style="background:var(--accent3)"></div></div>
+          <span class="feature-val" id="valRho">—</span>
+        </div>
+        <div class="feature-row">
+          <span class="feature-name">q (quadratic)</span>
+          <div class="feature-bar-bg"><div class="feature-bar" id="barQ" style="background:var(--accent3)"></div></div>
+          <span class="feature-val" id="valQ">—</span>
+        </div>
+        <div class="feature-row">
+          <span class="feature-name">μ peaks</span>
+          <div class="feature-bar-bg"><div class="feature-bar" id="barMu" style="background:var(--accent3)"></div></div>
+          <span class="feature-val" id="valMu">—</span>
+        </div>
+        <div class="feature-row">
+          <span class="feature-name">N peaks</span>
+          <div class="feature-bar-bg"><div class="feature-bar" id="barNp" style="background:var(--accent3)"></div></div>
+          <span class="feature-val" id="valNp">—</span>
+        </div>
+        <div class="feature-row">
+          <span class="feature-name">Low-freq pwr</span>
+          <div class="feature-bar-bg"><div class="feature-bar" id="barLF" style="background:var(--accent)"></div></div>
+          <span class="feature-val" id="valLF">—</span>
+        </div>
+        <div class="feature-row">
+          <span class="feature-name">LPCC[0]</span>
+          <div class="feature-bar-bg"><div class="feature-bar" id="barLP" style="background:var(--accent)"></div></div>
+          <span class="feature-val" id="valLP">—</span>
+        </div>
+        <div class="feature-row">
+          <span class="feature-name">Score</span>
+          <div class="feature-bar-bg"><div class="feature-bar" id="barScore"></div></div>
+          <span class="feature-val" id="valScore">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Visualizations -->
+  <div class="main-grid">
+    <div class="panel">
+      <div class="panel-title">Cumulative Power Spectrum (Spow)</div>
+      <canvas id="cdfCanvas"></canvas>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Spectral Power Distribution</div>
+      <canvas id="specCanvas"></canvas>
+    </div>
+  </div>
+
+  <!-- Simulation -->
+  <div class="sim-section">
+    <div class="sim-title">⚡ Simulate Samples (no mic required)</div>
+    <div class="sim-btns">
+      <button class="btn btn-secondary" onclick="simulateLiveHuman()">Simulate: Live Human Voice</button>
+      <button class="btn btn-secondary" onclick="simulateSmartphone()">Simulate: Smartphone Speaker</button>
+      <button class="btn btn-secondary" onclick="simulateHighQuality()">Simulate: Studio Monitor</button>
+      <button class="btn btn-secondary" onclick="simulateHidden()">Simulate: Hidden Command</button>
+      <button class="btn btn-danger" onclick="runBatchTest()">Run Batch Test (20 samples)</button>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="panel" style="margin-bottom:0">
+    <div class="panel-title">Detection Log</div>
+    <div class="log-box" id="logBox"></div>
+  </div>
+
+</div>
+
+<script>
+// =============================================
+// VOID Feature Extraction & Classification (Paper-Aligned)
+// =============================================
+
+const VOID_CONFIG = {
+  targetSampleRate: 16000,
+  nfft: 2048,
+  hop: 128,
+  winLength: 2048, // matches librosa.stft default
+  W: 14,
+  omega: 0.3,
+  fvlpCount: 48,
+  lpccOrder: 12,
+  pestOrder: 6,
+  pestPoints: 32,
+  minRecordSeconds: 1.0,
+  maxRecordSeconds: 6.0,
+};
+
+let audioCtx, analyser, mediaStream, workletNode, zeroGain, animFrame;
+let recording = false;
+let recordedChunks = [];
+let stats = { total: 0, live: 0, attack: 0 };
+let svmModel = null;
+
+// ---- Model Loading ----
+const modelStatus = document.getElementById('modelStatus');
+async function loadDefaultModel() {
+  try {
+    const res = await fetch('svm.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    svmModel = validateAndNormalizeModel(json);
+    modelStatus.textContent = `Model: loaded (${svmModel.supportVectors.length} SVs)`;
+    modelStatus.classList.remove('error');
+    modelStatus.classList.add('loaded');
+    log('system', 'SVM model loaded. Ready for classification.');
+  } catch (err) {
+    svmModel = null;
+    modelStatus.textContent = 'Model: failed to load';
+    modelStatus.classList.remove('loaded');
+    modelStatus.classList.add('error');
+    log('error', `Model load failed: ${err.message}`);
+  }
+}
+
+function validateAndNormalizeModel(model) {
+  if (!model || !Array.isArray(model.supportVectors) || !Array.isArray(model.coefficients)) {
+    throw new Error('Invalid model format');
+  }
+  if (typeof model.gamma !== 'number' || typeof model.rho !== 'number') {
+    throw new Error('Model missing gamma or rho');
+  }
+  if (model.supportVectors.length !== model.coefficients.length) {
+    throw new Error('Support vectors and coefficients length mismatch');
+  }
+  const len = model.supportVectors[0]?.length || 0;
+  if (!len) throw new Error('Empty support vectors');
+  for (const sv of model.supportVectors) {
+    if (sv.length !== len) throw new Error('Inconsistent support vector length');
+  }
+  if (!model.featureLength) model.featureLength = len;
+  return model;
+}
+
+// ---- WebAudio Recording (AudioWorklet) ----
+async function startRecording() {
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.3;
+
+    const source = audioCtx.createMediaStreamSource(mediaStream);
+    source.connect(analyser);
+
+    await ensureWorklet(audioCtx);
+    workletNode = new AudioWorkletNode(audioCtx, 'recorder-processor');
+    zeroGain = audioCtx.createGain();
+    zeroGain.gain.value = 0;
+
+    source.connect(workletNode);
+    workletNode.connect(zeroGain).connect(audioCtx.destination);
+
+    recordedChunks = [];
+    workletNode.port.onmessage = (e) => {
+      if (!recording) return;
+      const chunk = e.data;
+      if (chunk && chunk.length) recordedChunks.push(new Float32Array(chunk));
+    };
+    workletNode.port.postMessage({ type: 'recording', value: true });
+
+    recording = true;
+    document.getElementById('startBtn').disabled = true;
+    document.getElementById('stopBtn').disabled = false;
+    document.getElementById('recIndicator').classList.add('active');
+    drawWaveform();
+  } catch (err) {
+    log('error', `Mic access failed: ${err.name} — ${err.message}`);
+  }
+}
+
+function stopRecording() {
+  recording = false;
+  cancelAnimationFrame(animFrame);
+  if (workletNode) workletNode.port.postMessage({ type: 'recording', value: false });
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  if (audioCtx) audioCtx.close();
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('stopBtn').disabled = true;
+  document.getElementById('recIndicator').classList.remove('active');
+
+  const signal = flattenChunks(recordedChunks);
+  if (signal.length === 0) {
+    log('error', 'No audio captured.');
+    return;
+  }
+  analyzeSignal(signal, audioCtx.sampleRate);
+}
+
+function flattenChunks(chunks) {
+  const total = chunks.reduce((a, c) => a + c.length, 0);
+  const out = new Float32Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
+
+async function ensureWorklet(ctx) {
+  if (ctx._voidWorkletLoaded) return;
+  const workletCode = `
+    class RecorderProcessor extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.recording = false;
+        this.port.onmessage = (e) => {
+          if (e.data && e.data.type === 'recording') this.recording = e.data.value;
+        };
+      }
+      process(inputs) {
+        if (!this.recording) return true;
+        const input = inputs[0];
+        if (input && input[0]) {
+          this.port.postMessage(input[0]);
+        }
+        return true;
+      }
+    }
+    registerProcessor('recorder-processor', RecorderProcessor);
+  `;
+  const blob = new Blob([workletCode], { type: 'application/javascript' });
+  const url = URL.createObjectURL(blob);
+  await ctx.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+  ctx._voidWorkletLoaded = true;
+}
+
+function drawWaveform() {
+  if (!recording) return;
+  const canvas = document.getElementById('waveCanvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+  canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  const dataArr = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatTimeDomainData(dataArr);
+
+  ctx.fillStyle = '#050508';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#00ff9d';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+
+  const sliceWidth = W / dataArr.length;
+  let x = 0;
+  for (let i = 0; i < dataArr.length; i++) {
+    const v = dataArr[i] * 0.5 + 0.5;
+    const y = v * H;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    x += sliceWidth;
+  }
+  ctx.stroke();
+  animFrame = requestAnimationFrame(drawWaveform);
+}
+
+// =============================================
+// DSP Core (Paper Parameters)
+// =============================================
+
+const _fftCache = new Map();
+function getFftTable(n) {
+  if (_fftCache.has(n)) return _fftCache.get(n);
+  const cos = new Float64Array(n / 2);
+  const sin = new Float64Array(n / 2);
+  for (let i = 0; i < n / 2; i++) {
+    const angle = -2 * Math.PI * i / n;
+    cos[i] = Math.cos(angle);
+    sin[i] = Math.sin(angle);
+  }
+  const table = { cos, sin };
+  _fftCache.set(n, table);
+  return table;
+}
+
+function fftRadix2(re, im) {
+  const n = re.length;
+  const levels = Math.log2(n);
+  if (Math.floor(levels) !== levels) throw new Error('FFT size must be power of 2');
+
+  // Bit-reversed addressing permutation
+  for (let i = 0; i < n; i++) {
+    let j = 0;
+    for (let k = 0; k < levels; k++) j = (j << 1) | ((i >>> k) & 1);
+    if (j > i) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+
+  const { cos, sin } = getFftTable(n);
+  for (let size = 2; size <= n; size <<= 1) {
+    const half = size >>> 1;
+    const tableStep = n / size;
+    for (let i = 0; i < n; i += size) {
+      let k = 0;
+      for (let j = i; j < i + half; j++) {
+        const l = j + half;
+        const tpre = re[l] * cos[k] - im[l] * sin[k];
+        const tpim = re[l] * sin[k] + im[l] * cos[k];
+        re[l] = re[j] - tpre;
+        im[l] = im[j] - tpim;
+        re[j] += tpre;
+        im[j] += tpim;
+        k += tableStep;
+      }
+    }
+  }
+}
+
+function resampleLinear(signal, fromRate, toRate) {
+  if (fromRate === toRate) return signal;
+  const ratio = toRate / fromRate;
+  const newLen = Math.max(1, Math.round(signal.length * ratio));
+  const out = new Float32Array(newLen);
+  for (let i = 0; i < newLen; i++) {
+    const src = i / ratio;
+    const idx = Math.floor(src);
+    const frac = src - idx;
+    const s0 = signal[idx] || 0;
+    const s1 = signal[idx + 1] || s0;
+    out[i] = s0 + (s1 - s0) * frac;
+  }
+  return out;
+}
+
+function reflectPad(signal, pad) {
+  if (pad <= 0) return signal;
+  const n = signal.length;
+  if (n === 1) {
+    const out = new Float32Array(n + 2 * pad);
+    out.fill(signal[0]);
+    return out;
+  }
+  const out = new Float32Array(n + 2 * pad);
+  out.set(signal, pad);
+  for (let i = 0; i < pad; i++) {
+    const leftIdx = Math.min(n - 1, i + 1);
+    const rightIdx = Math.max(0, n - 2 - i);
+    out[pad - 1 - i] = signal[leftIdx];
+    out[pad + n + i] = signal[rightIdx];
+  }
+  return out;
+}
+
+function hannWindow(n) {
+  const w = new Float64Array(n);
+  for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+  return w;
+}
+
+function computeSpow(signal, cfg) {
+  const { nfft, hop, winLength } = cfg;
+  const pad = Math.floor(nfft / 2);
+  const padded = reflectPad(signal, pad);
+  const numBins = Math.floor(nfft / 2) + 1;
+  const spow = new Float64Array(numBins);
+  const window = hannWindow(winLength);
+
+  for (let start = 0; start + winLength <= padded.length; start += hop) {
+    const re = new Float64Array(nfft);
+    const im = new Float64Array(nfft);
+    for (let i = 0; i < winLength; i++) re[i] = padded[start + i] * window[i];
+    fftRadix2(re, im);
+
+    for (let k = 0; k < numBins; k++) {
+      const mag2 = re[k] * re[k] + im[k] * im[k];
+      spow[k] += mag2 / nfft;
+    }
+  }
+
+  return spow;
+}
+
+function computePowerVec(spow, W, nfft) {
+  const numBins = Math.floor(nfft / 2) + 1;
+  const k = Math.floor(numBins / W);
+  const powerVec = new Float64Array(k);
+  for (let i = 0; i < k; i++) {
+    let s = 0;
+    for (let j = 0; j < W; j++) s += spow[i * W + j];
+    powerVec[i] = s;
+  }
+  return powerVec;
+}
+
+function normalizeSum(arr) {
+  const total = arr.reduce((a, b) => a + b, 0);
+  if (total === 0) return Array.from(arr, () => 0);
+  return Array.from(arr, v => v / total);
+}
+
+function computePowerCdf(powerNormal) {
+  const cdf = new Float64Array(powerNormal.length);
+  let acc = 0;
+  for (let i = 0; i < powerNormal.length; i++) {
+    acc += powerNormal[i];
+    cdf[i] = acc;
+  }
+  return cdf;
+}
+
+function pearsonCorr(cdf) {
+  const n = cdf.length;
+  const mx = cdf.reduce((a, b) => a + b, 0) / n;
+  const my = (n - 1) / 2;
+  let num = 0, dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) {
+    const x = cdf[i] - mx;
+    const y = i - my;
+    num += x * y;
+    dx += x * x;
+    dy += y * y;
+  }
+  return dx * dy > 0 ? num / Math.sqrt(dx * dy) : 0;
+}
+
+function polyfit(x, y, order) {
+  const n = order + 1;
+  const A = Array.from({ length: n }, () => new Float64Array(n));
+  const b = new Float64Array(n);
+
+  const xPowers = new Float64Array(2 * order + 1);
+  for (let p = 0; p < xPowers.length; p++) {
+    let s = 0;
+    for (let i = 0; i < x.length; i++) s += Math.pow(x[i], p);
+    xPowers[p] = s;
+  }
+
+  for (let row = 0; row < n; row++) {
+    for (let col = 0; col < n; col++) {
+      A[row][col] = xPowers[row + col];
+    }
+    let s = 0;
+    for (let i = 0; i < x.length; i++) s += y[i] * Math.pow(x[i], row);
+    b[row] = s;
+  }
+
+  // Gaussian elimination
+  for (let i = 0; i < n; i++) {
+    // pivot
+    let maxRow = i;
+    for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[maxRow][i])) maxRow = k;
+    if (maxRow !== i) {
+      [A[i], A[maxRow]] = [A[maxRow], A[i]];
+      [b[i], b[maxRow]] = [b[maxRow], b[i]];
+    }
+    const pivot = A[i][i];
+    if (Math.abs(pivot) < 1e-12) continue;
+    for (let j = i; j < n; j++) A[i][j] /= pivot;
+    b[i] /= pivot;
+
+    for (let k = 0; k < n; k++) {
+      if (k === i) continue;
+      const factor = A[k][i];
+      for (let j = i; j < n; j++) A[k][j] -= factor * A[i][j];
+      b[k] -= factor * b[i];
+    }
+  }
+  return Array.from(b);
+}
+
+function polyVal(coeffs, x) {
+  let y = 0;
+  let p = 1;
+  for (let i = 0; i < coeffs.length; i++) {
+    y += coeffs[i] * p;
+    p *= x;
+  }
+  return y;
+}
+
+function quadraticCoeff(powerCdf) {
+  const n = powerCdf.length;
+  const xValues = new Float64Array(n);
+  const step = 8 / (n - 1);
+  for (let i = 0; i < n; i++) xValues[i] = i * step;
+  const coeffs = polyfit(powerCdf, xValues, 2);
+  return coeffs[0] || 0;
+}
+
+function findPeaks(arr) {
+  const peaks = [];
+  for (let i = 1; i < arr.length - 1; i++) {
+    if (arr[i] > arr[i - 1] && arr[i] > arr[i + 1] && arr[i] > 0) {
+      peaks.push({ val: arr[i], loc: i });
+    }
+  }
+  return peaks;
+}
+
+function lpc(signal, order) {
+  const n = signal.length;
+  const o = Math.min(order, Math.max(1, n - 1));
+  const a = new Float64Array(o + 1);
+  a[0] = 1;
+  if (n < 2) return a;
+
+  let ef = new Float64Array(n - 1);
+  let eb = new Float64Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    ef[i] = signal[i + 1];
+    eb[i] = signal[i];
+  }
+
+  for (let m = 1; m <= o; m++) {
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < ef.length; i++) {
+      num += ef[i] * eb[i];
+      den += ef[i] * ef[i] + eb[i] * eb[i];
+    }
+    const k = den > 0 ? -2 * num / den : 0;
+
+    const aNew = new Float64Array(o + 1);
+    aNew[0] = 1;
+    for (let i = 1; i < m; i++) aNew[i] = a[i] + k * a[m - i];
+    aNew[m] = k;
+    for (let i = m + 1; i <= o; i++) aNew[i] = a[i];
+    a.set(aNew);
+
+    const efNew = new Float64Array(ef.length - 1);
+    const ebNew = new Float64Array(eb.length - 1);
+    for (let i = 0; i < efNew.length; i++) {
+      efNew[i] = ef[i + 1] + k * eb[i + 1];
+      ebNew[i] = eb[i] + k * ef[i];
+    }
+    ef = efNew;
+    eb = ebNew;
+    if (ef.length === 0 || eb.length === 0) break;
+  }
+  return a;
+}
+
+function lpcToLpcc(lpcCoeff) {
+  const order = lpcCoeff.length - 1;
+  const lpcc = [];
+  lpcc.push(Math.log(order));
+  lpcc.push(lpcCoeff[1] || 0);
+  for (let i = 2; i <= order; i++) {
+    let sum = 0;
+    for (let j = 1; j < i; j++) sum += (j / i) * lpcCoeff[i - j - 1] * lpcc[j];
+    const c = -lpcCoeff[i - 1] + sum;
+    lpcc.push(c);
+  }
+  return lpcc.slice(1, 13);
+}
+
+function computeLPCC(signal, order = 12) {
+  const lpcCoeff = lpc(signal, order);
+  const lpcc = lpcToLpcc(lpcCoeff);
+  return Float64Array.from(lpcc);
+}
+
+// =============================================
+// SVM-RBF (Model-Driven)
+// =============================================
+
+function scaleFeatures(features, model) {
+  if (!model.scale) return features;
+  const type = model.scale.type;
+  if (type === 'zscore' && model.scale.mean && model.scale.std) {
+    return features.map((v, i) => (v - model.scale.mean[i]) / (model.scale.std[i] || 1));
+  }
+  if (type === 'minmax' && model.scale.min && model.scale.max) {
+    return features.map((v, i) => {
+      const min = model.scale.min[i];
+      const max = model.scale.max[i];
+      if (max === min) return 0;
+      return (v - min) / (max - min);
+    });
+  }
+  return features;
+}
+
+function svmRbfDecision(features, model) {
+  const x = scaleFeatures(features, model);
+  let sum = 0;
+  for (let i = 0; i < model.supportVectors.length; i++) {
+    const sv = model.supportVectors[i];
+    let dist2 = 0;
+    for (let j = 0; j < x.length; j++) {
+      const d = x[j] - sv[j];
+      dist2 += d * d;
+    }
+    const k = Math.exp(-model.gamma * dist2);
+    sum += model.coefficients[i] * k;
+  }
+  return sum - model.rho;
+}
+
+function classifyWithModel(features) {
+  const decision = svmRbfDecision(features, svmModel);
+  const threshold = (typeof svmModel.threshold === 'number') ? svmModel.threshold : 0.5;
+  const isAttack = decision <= threshold;
+  const score = Math.max(0, Math.min(100, decision * 100));
+  return { decision, score, isAttack };
+}
+
+// =============================================
+// Main Analysis Pipeline
+// =============================================
+
+function analyzeSignal(signal, sampleRate) {
+  if (!svmModel) {
+    setVerdict('idle', 'MODEL NOT LOADED', 'Load SVM model to classify');
+    log('error', 'SVM model not loaded.');
+    return null;
+  }
+
+  const cfg = VOID_CONFIG;
+  const duration = signal.length / sampleRate;
+  if (duration < cfg.minRecordSeconds) {
+    setVerdict('idle', 'AUDIO TOO SHORT', `Need >= ${cfg.minRecordSeconds.toFixed(1)}s`);
+    log('error', 'Audio too short for analysis.');
+    return null;
+  }
+
+  let resampled = resampleLinear(signal, sampleRate, cfg.targetSampleRate);
+  const maxLen = Math.floor(cfg.targetSampleRate * cfg.maxRecordSeconds);
+  if (resampled.length > maxLen) resampled = resampled.slice(0, maxLen);
+  const spow = computeSpow(resampled, cfg);
+  const powerVec = computePowerVec(spow, cfg.W, cfg.nfft);
+  const powerNormal = normalizeSum(powerVec);
+
+  const fvlfp = powerNormal.slice(0, cfg.fvlpCount).map(v => v * 100);
+  const powerCdf = computePowerCdf(powerNormal);
+  const rho = pearsonCorr(powerCdf);
+  const q = quadraticCoeff(powerCdf);
+
+  const peaks = findPeaks(fvlfp);
+  let peaksFiltered = peaks;
+  if (peaks.length > 0) {
+    const maxPeak = Math.max(...peaks.map(p => p.val));
+    const thresh = cfg.omega * maxPeak;
+    peaksFiltered = peaks.filter(p => p.val >= thresh);
+  }
+  const nPeaks = peaksFiltered.length;
+  const muPeaks = nPeaks > 0 ? peaksFiltered.reduce((a, p) => a + p.loc, 0) / nPeaks : 0;
+  const sigmaPeaks = nPeaks > 1
+    ? Math.sqrt(peaksFiltered.reduce((a, p) => a + (p.loc - muPeaks) ** 2, 0) / nPeaks)
+    : 0;
+
+  const coeffs = polyfit(Float64Array.from(fvlfp, (_, i) => i), fvlfp, cfg.pestOrder);
+  const pest = new Float64Array(cfg.pestPoints);
+  for (let i = 0; i < cfg.pestPoints; i++) pest[i] = polyVal(coeffs, i);
+
+  const lpcc = computeLPCC(resampled, cfg.lpccOrder);
+
+  const featureVector = [
+    rho,
+    q,
+    nPeaks,
+    muPeaks,
+    sigmaPeaks,
+    ...pest,
+    ...lpcc,
+    ...fvlfp,
+  ];
+
+  if (svmModel.featureLength && svmModel.featureLength !== featureVector.length) {
+    setVerdict('idle', 'MODEL MISMATCH', `Expected ${svmModel.featureLength}, got ${featureVector.length}`);
+    log('error', 'Feature length mismatch with model.');
+    return null;
+  }
+
+  const result = classifyWithModel(featureVector);
+  const totalPow = fvlfp.reduce((a, b) => a + b, 0);
+  const lowPow = fvlfp.slice(0, 5).reduce((a, b) => a + b, 0);
+  const lowFreqRatio = totalPow > 0 ? lowPow / totalPow : 0;
+  const features = { rho, q, nPeaks, muPeaks, sigmaPeaks, lowFreqRatio, lpcc0: lpcc[0] || 0 };
+
+  updateVerdict(result);
+  updateFeatureDisplay(features, result);
+  drawCDF(powerCdf, result.isAttack);
+  drawSpectrum(spow, cfg.targetSampleRate, result.isAttack);
+  updateStats(result.isAttack);
+  logResult(result, features);
+  return result;
+}
+
+// =============================================
+// UI Updates
+// =============================================
+
+function setVerdict(state, text, sub) {
+  const box = document.getElementById('verdictBox');
+  const txt = document.getElementById('verdictText');
+  const s = document.getElementById('verdictSub');
+  box.className = `verdict ${state}`;
+  txt.className = `verdict-text ${state}`;
+  txt.textContent = text;
+  s.textContent = sub;
+}
+
+function updateVerdict(result) {
+  const box = document.getElementById('verdictBox');
+  const text = document.getElementById('verdictText');
+  const sub = document.getElementById('verdictSub');
+
+  box.className = 'verdict ' + (result.isAttack ? 'attack' : 'live');
+  text.className = 'verdict-text ' + (result.isAttack ? 'attack' : 'live');
+  text.textContent = result.isAttack ? 'REPLAY ATTACK' : 'LIVE HUMAN';
+  sub.textContent = `Decision: ${result.decision.toFixed(4)} | Score: ${result.score.toFixed(1)}%`;
+}
+
+function updateFeatureDisplay(f, result) {
+  const set = (id, barId, val, max, colorLive, colorAtk) => {
+    const pct = Math.min(Math.abs(val) / max * 100, 100);
+    document.getElementById(barId).style.width = pct + '%';
+    document.getElementById(barId).style.background = result.isAttack ? colorAtk : colorLive;
+    document.getElementById(id).textContent = typeof val === 'number' ? val.toFixed(3) : val;
+  };
+
+  set('valRho', 'barRho', f.rho, 1, 'var(--live)', 'var(--attack)');
+  set('valQ', 'barQ', f.q, 1, 'var(--live)', 'var(--attack)');
+  set('valMu', 'barMu', f.muPeaks, 48, 'var(--live)', 'var(--attack)');
+  set('valNp', 'barNp', f.nPeaks, 8, 'var(--live)', 'var(--attack)');
+  set('valLF', 'barLF', f.lowFreqRatio, 1, 'var(--live)', 'var(--attack)');
+  set('valLP', 'barLP', Math.abs(f.lpcc0), 20, 'var(--live)', 'var(--attack)');
+
+  const scoreBar = document.getElementById('barScore');
+  scoreBar.style.width = result.score + '%';
+  scoreBar.style.background = `hsl(${(1 - result.score / 100) * 120}, 100%, 50%)`;
+  document.getElementById('valScore').textContent = result.score.toFixed(1);
+}
+
+function drawCDF(cdf, isAttack) {
+  const canvas = document.getElementById('cdfCanvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+  canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  ctx.fillStyle = '#050508';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(26,26,46,0.8)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, H * i / 4);
+    ctx.lineTo(W, H * i / 4);
+    ctx.stroke();
+  }
+
+  const color = isAttack ? '#ff3c6e' : '#00ff9d';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+
+  const n = Math.min(cdf.length, 48);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * W;
+    const y = H - cdf[i] * H * 0.9 - H * 0.05;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = '#4a4a6a';
+  ctx.font = `${10 * window.devicePixelRatio}px Space Mono`;
+  ctx.fillText('0 Hz', 4 * window.devicePixelRatio, (H - 4) * window.devicePixelRatio);
+  ctx.fillText('~5 kHz', (W - 40) * window.devicePixelRatio, (H - 4) * window.devicePixelRatio);
+}
+
+function drawSpectrum(spow, sampleRate, isAttack) {
+  const canvas = document.getElementById('specCanvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+  canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  ctx.fillStyle = '#050508';
+  ctx.fillRect(0, 0, W, H);
+
+  const color = isAttack ? '#ff3c6e' : '#00ff9d';
+  const n = Math.min(spow.length, 300);
+  const mx = Math.max(...spow.slice(0, n));
+  if (mx === 0) return;
+
+  const bw = W / n;
+  for (let i = 0; i < n; i++) {
+    const h = (spow[i] / mx) * H * 0.85;
+    const alpha = 0.3 + 0.7 * (spow[i] / mx);
+    ctx.fillStyle = isAttack
+      ? `rgba(255,60,110,${alpha})`
+      : `rgba(0,255,157,${alpha})`;
+    ctx.fillRect(i * bw, H - h, bw - 1, h);
+  }
+
+  ctx.fillStyle = '#4a4a6a';
+  ctx.font = `${9 * window.devicePixelRatio}px Space Mono`;
+  ctx.fillText('0', 2 * window.devicePixelRatio, (H - 2) * window.devicePixelRatio);
+  ctx.fillText('15kHz', (W - 32) * window.devicePixelRatio, (H - 2) * window.devicePixelRatio);
+}
+
+function updateStats(isAttack) {
+  stats.total++;
+  if (isAttack) stats.attack++; else stats.live++;
+  document.getElementById('sampleCount').textContent = stats.total;
+  document.getElementById('liveCount').textContent = stats.live;
+  document.getElementById('attackCount').textContent = stats.attack;
+  const rate = stats.total > 0 ? (stats.attack / stats.total * 100).toFixed(1) + '%' : '—';
+  document.getElementById('detRate').textContent = rate;
+}
+
+function logResult(result, features) {
+  const log = document.getElementById('logBox');
+  const now = new Date().toISOString().slice(11, 19);
+  const cls = result.isAttack ? 'attack-msg' : 'live-msg';
+  const verdict = result.isAttack ? 'REPLAY ATTACK' : 'LIVE HUMAN';
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `
+    <span class="log-time">[${now}]</span>
+    <span class="log-msg ${cls}">${verdict} (dec:${result.decision.toFixed(3)} ρ:${features.rho.toFixed(3)} q:${features.q.toFixed(4)})</span>`;
+  log.appendChild(entry);
+  log.scrollTop = log.scrollHeight;
+}
+
+function log(type, msg) {
+  const log = document.getElementById('logBox');
+  const now = new Date().toISOString().slice(11, 19);
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `<span class="log-time">[${now}]</span><span class="log-msg">${msg}</span>`;
+  log.appendChild(entry);
+  log.scrollTop = log.scrollHeight;
+}
+
+// =============================================
+// Synthetic Signal Generators (for debug only)
+// =============================================
+
+function generateLiveHuman(nSamples = 44100 * 3, sr = 44100) {
+  const signal = new Float32Array(nSamples);
+  const freqs = [120, 180, 240, 340, 480, 680, 850, 1200];
+  const amps = [1.0, 0.7, 0.5, 0.35, 0.2, 0.1, 0.07, 0.04];
+  for (let i = 0; i < nSamples; i++) {
+    let s = 0;
+    for (let f = 0; f < freqs.length; f++) {
+      s += amps[f] * Math.sin(2 * Math.PI * freqs[f] * i / sr);
+    }
+    s *= (0.8 + 0.2 * Math.sin(2 * Math.PI * 5 * i / sr));
+    s += (Math.random() - 0.5) * 0.02;
+    signal[i] = s * 0.3;
+  }
+  return signal;
+}
+
+function generateSmartphoneSpeaker(nSamples = 44100 * 3, sr = 44100) {
+  const signal = new Float32Array(nSamples);
+  const freqs = [200, 500, 1000, 2000, 3500, 5000, 7000, 9000];
+  const amps = [0.6, 0.55, 0.5, 0.45, 0.42, 0.38, 0.35, 0.32];
+  for (let i = 0; i < nSamples; i++) {
+    let s = 0;
+    for (let f = 0; f < freqs.length; f++) {
+      s += amps[f] * Math.sin(2 * Math.PI * freqs[f] * i / sr);
+    }
+    s += (Math.random() - 0.5) * 0.15;
+    signal[i] = s * 0.2;
+  }
+  return signal;
+}
+
+function generateHighQualitySpeaker(nSamples = 44100 * 3, sr = 44100) {
+  const signal = new Float32Array(nSamples);
+  const freqs = [150, 800, 3000, 8000];
+  const amps = [0.9, 0.5, 0.35, 0.25];
+  for (let i = 0; i < nSamples; i++) {
+    let s = 0;
+    for (let f = 0; f < freqs.length; f++) {
+      s += amps[f] * Math.sin(2 * Math.PI * freqs[f] * i / sr);
+    }
+    s += (Math.random() - 0.5) * 0.03;
+    signal[i] = s * 0.25;
+  }
+  return signal;
+}
+
+function generateHiddenCommand(nSamples = 44100 * 3, sr = 44100) {
+  const signal = new Float32Array(nSamples);
+  for (let i = 0; i < nSamples; i++) {
+    signal[i] = (Math.random() - 0.5) * 0.6;
+    const f = 3000 + Math.sin(i * 0.001) * 2000;
+    signal[i] += 0.3 * Math.sin(2 * Math.PI * f * i / sr);
+  }
+  return signal;
+}
+
+function simulateLiveHuman() {
+  log('info', 'Generating live-human voice signal...');
+  setTimeout(() => analyzeSignal(generateLiveHuman(), 44100), 50);
+}
+function simulateSmartphone() {
+  log('info', 'Generating smartphone speaker replay signal...');
+  setTimeout(() => analyzeSignal(generateSmartphoneSpeaker(), 44100), 50);
+}
+function simulateHighQuality() {
+  log('info', 'Generating high-quality studio monitor signal...');
+  setTimeout(() => analyzeSignal(generateHighQualitySpeaker(), 44100), 50);
+}
+function simulateHidden() {
+  log('info', 'Generating hidden voice command signal...');
+  setTimeout(() => analyzeSignal(generateHiddenCommand(), 44100), 50);
+}
+
+async function runBatchTest() {
+  log('info', '--- Starting batch test: 20 samples ---');
+  const generators = [
+    [generateLiveHuman, false, 'LiveHuman'],
+    [generateSmartphoneSpeaker, true, 'SmartphoneReplay'],
+    [generateHighQualitySpeaker, true, 'StudioReplay'],
+    [generateHiddenCommand, true, 'HiddenCmd'],
+  ];
+
+  let correct = 0;
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 80));
+    const idx = i % generators.length;
+    const [gen, expectedAttack] = generators[idx];
+    const signal = gen();
+    const result = analyzeSignal(signal, 44100);
+    if (result && result.isAttack === expectedAttack) correct++;
+  }
+  const acc = (correct / 20 * 100).toFixed(1);
+  log('info', `--- Batch complete: ${correct}/20 correct (${acc}% accuracy) ---`);
+}
+
+// Init
+const _featureLen = VOID_CONFIG.fvlpCount + 2 + 3 + VOID_CONFIG.pestPoints + VOID_CONFIG.lpccOrder;
+log('system', `VOID PoC initialized (train_svm-aligned features, len=${_featureLen}).`);
+loadDefaultModel();
+</script>
+</body>
+</html>
